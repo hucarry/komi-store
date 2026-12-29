@@ -20,4 +20,6 @@ data class HomeState(
     val isPlatformPopupVisible: Boolean = false,
     val actionSheetCard: HomeRepoCardUi? = null,
     val isGridLayout: Boolean = false,
+    val isCardsTranslatedToChinese: Boolean = false,
+    val isTranslatingCards: Boolean = false,
 )

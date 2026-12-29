@@ -37,10 +37,12 @@ import zed.rainxch.core.domain.repository.StarredRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.domain.repository.UserSessionRepository
 import zed.rainxch.core.domain.use_cases.SyncInstalledAppsUseCase
+import zed.rainxch.details.domain.repository.TranslationRepository
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.failed_to_share_link
 import zed.rainxch.githubstore.core.presentation.res.home_failed_to_load_repositories
 import zed.rainxch.githubstore.core.presentation.res.link_copied_to_clipboard
+import zed.rainxch.githubstore.core.presentation.res.translation_failed
 import zed.rainxch.home.domain.repository.HomeRepository
 import zed.rainxch.home.presentation.model.ChartTab
 import zed.rainxch.home.presentation.model.HomeRepoCardUi
@@ -57,6 +59,7 @@ class HomeViewModel(
     private val hiddenReposRepository: HiddenReposRepository,
     private val userSessionRepository: UserSessionRepository,
     private val browseFilterStore: BrowseFilterStore,
+    private val translationRepository: TranslationRepository,
     private val logger: KomiStoreLogger,
     private val shareManager: ShareManager,
 ) : ViewModel() {
@@ -73,6 +76,9 @@ class HomeViewModel(
     private var hasLoadedInitialData = false
     private var loadJob: Job? = null
     private var loadMoreJob: Job? = null
+    private var translateCardsJob: Job? = null
+    private var isCardsTranslatedToChinese = false
+    private val translatedDescriptions = mutableMapOf<Long, String>()
 
     private var selectedPlatform: DiscoveryPlatform = DiscoveryPlatform.All
     private var installedById: Map<Long, List<InstalledApp>> = emptyMap()
@@ -116,6 +122,10 @@ class HomeViewModel(
         when (action) {
             HomeAction.OnRetry -> {
                 loadChart(selectedChart, isRefresh = false)
+            }
+
+            HomeAction.OnToggleTranslateCardsToChinese -> {
+                toggleTranslateCardsToChinese()
             }
 
             HomeAction.OnRefresh -> {
@@ -357,6 +367,106 @@ class HomeViewModel(
                 actionSheetCard = sheetCard,
             )
         }
+        if (isCardsTranslatedToChinese && translateCardsJob?.isActive != true) {
+            translateVisibleCards()
+        }
+    }
+
+    private fun toggleTranslateCardsToChinese() {
+        if (isCardsTranslatedToChinese) {
+            isCardsTranslatedToChinese = false
+            translateCardsJob?.cancel()
+            translateCardsJob = null
+            _state.update {
+                it.copy(
+                    isCardsTranslatedToChinese = false,
+                    isTranslatingCards = false,
+                )
+            }
+            rebuild()
+        } else {
+            isCardsTranslatedToChinese = true
+            _state.update {
+                it.copy(isCardsTranslatedToChinese = true)
+            }
+            rebuild()
+        }
+    }
+
+    private fun translateVisibleCards() {
+        val pending =
+            cache
+                .getValue(selectedChart)
+                .repos
+                .filterVisible()
+                .filter { repo ->
+                    val desc = repo.description?.trim().orEmpty()
+                    desc.isNotEmpty() &&
+                        repo.id !in translatedDescriptions &&
+                        !isMostlyChinese(desc)
+                }
+        if (pending.isEmpty()) return
+
+        translateCardsJob?.cancel()
+        translateCardsJob =
+            viewModelScope.launch {
+                _state.update { it.copy(isTranslatingCards = true) }
+                var anyTranslated = translatedDescriptions.isNotEmpty()
+                try {
+                    for (batch in pending.chunked(TRANSLATION_BATCH_SIZE)) {
+                        val sanitized =
+                            batch.map { repo ->
+                                repo.description
+                                    .orEmpty()
+                                    .replace('\r', ' ')
+                                    .replace('\n', ' ')
+                                    .trim()
+                            }
+                        val joined = sanitized.joinToString("\n")
+                        val batchResult =
+                            translationRepository.translate(
+                                text = joined,
+                                targetLanguage = CHINESE_LANGUAGE_CODE,
+                            )
+                        val lines = batchResult.translatedText.lines()
+                        if (lines.size == batch.size) {
+                            batch.forEachIndexed { idx, repo ->
+                                translatedDescriptions[repo.id] = lines[idx].trim()
+                            }
+                        } else {
+                            for (i in batch.indices) {
+                                val repo = batch[i]
+                                val single =
+                                    translationRepository.translate(
+                                        text = sanitized[i],
+                                        targetLanguage = CHINESE_LANGUAGE_CODE,
+                                    )
+                                translatedDescriptions[repo.id] = single.translatedText.trim()
+                            }
+                        }
+                        anyTranslated = true
+                        rebuild()
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    logger.error("Card translation failed: ${e.message}")
+                    if (!anyTranslated) {
+                        isCardsTranslatedToChinese = false
+                        _state.update { it.copy(isCardsTranslatedToChinese = false) }
+                    }
+                    _events.send(HomeEvent.OnMessage(getString(Res.string.translation_failed)))
+                } finally {
+                    _state.update { it.copy(isTranslatingCards = false) }
+                }
+            }
+    }
+
+    private fun isMostlyChinese(text: String): Boolean {
+        val nonSpace = text.count { !it.isWhitespace() }
+        if (nonSpace == 0) return false
+        val cjk = text.count { it in '\u4E00'..'\u9FFF' }
+        return cjk * 2 >= nonSpace
     }
 
     private fun List<GithubRepoSummary>.filterVisible(): List<GithubRepoSummary> =
@@ -366,17 +476,32 @@ class HomeViewModel(
 
     private fun GithubRepoSummary.toCard(): HomeRepoCardUi {
         val apps = installedById[id].orEmpty()
-        return toHomeRepoCardUi(
-            repo = this,
-            isInstalled = apps.any { it.isReallyInstalled() },
-            isUpdateAvailable = apps.any { it.hasActualUpdate() },
-            isFavourite = id in favouriteIds,
-            isStarred = id in starredIds,
-            isSeen = id in seenIds,
-            isCurrentUserOwner =
-                currentUserLogin != null &&
-                    owner.login.equals(currentUserLogin, ignoreCase = true),
-        )
+        val card =
+            toHomeRepoCardUi(
+                repo = this,
+                isInstalled = apps.any { it.isReallyInstalled() },
+                isUpdateAvailable = apps.any { it.hasActualUpdate() },
+                isFavourite = id in favouriteIds,
+                isStarred = id in starredIds,
+                isSeen = id in seenIds,
+                isCurrentUserOwner =
+                    currentUserLogin != null &&
+                        owner.login.equals(currentUserLogin, ignoreCase = true),
+            )
+        val translated =
+            if (isCardsTranslatedToChinese) {
+                translatedDescriptions[id]
+            } else {
+                null
+            }
+        return if (translated != null) {
+            card.copy(
+                description = translated,
+                rawRepository = card.rawRepository.copy(description = translated),
+            )
+        } else {
+            card
+        }
     }
 
     private fun syncSystemState() {
@@ -482,5 +607,11 @@ class HomeViewModel(
         super.onCleared()
         loadJob?.cancel()
         loadMoreJob?.cancel()
+        translateCardsJob?.cancel()
+    }
+
+    private companion object {
+        const val CHINESE_LANGUAGE_CODE = "zh-CN"
+        const val TRANSLATION_BATCH_SIZE = 10
     }
 }

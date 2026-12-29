@@ -50,4 +50,6 @@ sealed interface HomeAction {
     data class OnMarkAsUnseen(
         val repoId: Long,
     ) : HomeAction
+
+    data object OnToggleTranslateCardsToChinese : HomeAction
 }

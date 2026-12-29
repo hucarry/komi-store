@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.foundation.lazy.staggeredgrid.itemsIndexed
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
@@ -18,6 +20,9 @@ import org.koin.compose.viewmodel.koinViewModel
 import zed.rainxch.core.domain.isDesktop
 import zed.rainxch.core.presentation.components.bars.KomiTopBar
 import zed.rainxch.core.presentation.components.bars.LocalTabCardSlot
+import zed.rainxch.core.presentation.components.buttons.KomiButton
+import zed.rainxch.core.presentation.components.buttons.KomiButtonSize
+import zed.rainxch.core.presentation.components.buttons.KomiButtonVariant
 import zed.rainxch.core.presentation.components.cards.DiscoveryRepoCard
 import zed.rainxch.core.presentation.components.cards.KomiRepoCardFeed
 import zed.rainxch.core.presentation.components.discovery.DiscoveryChip
@@ -32,11 +37,14 @@ import zed.rainxch.core.presentation.components.scaffold.KomiScaffold
 import zed.rainxch.core.presentation.layout.withoutBottom
 import zed.rainxch.core.presentation.utils.ObserveAsEvents
 import zed.rainxch.githubstore.core.presentation.res.Res
+import zed.rainxch.githubstore.core.presentation.res.about_translate_to_chinese
 import zed.rainxch.githubstore.core.presentation.res.home_chart_popular
 import zed.rainxch.githubstore.core.presentation.res.home_chart_releases
 import zed.rainxch.githubstore.core.presentation.res.home_chart_trending
 import zed.rainxch.githubstore.core.presentation.res.home_masthead_subtitle
 import zed.rainxch.githubstore.core.presentation.res.home_masthead_title
+import zed.rainxch.githubstore.core.presentation.res.translation_card_show_original
+import zed.rainxch.githubstore.core.presentation.res.translation_card_subtitle_translating
 import zed.rainxch.home.presentation.components.RepositoryActionsSheet
 import zed.rainxch.home.presentation.model.ChartTab
 import zed.rainxch.home.presentation.model.toDiscoveryUi
@@ -95,21 +103,40 @@ private fun HomeScreen(
             KomiTopBar(
                 title = stringResource(Res.string.home_masthead_title),
                 titleAccent = stringResource(Res.string.home_masthead_subtitle),
-                // The Desktop sidebar holds the platform.
-                actions =
-                    if (isDesktop()) {
-                        null
-                    } else {
-                        {
-                            if (LocalTabCardSlot.current == null) {
-                                DiscoverySearchButton(onClick = { onAction(HomeAction.OnSearchClick) })
-                            }
-                            DiscoveryPlatformButton(
-                                platform = state.selectedPlatform,
-                                onClick = { onAction(HomeAction.OnPlatformPopupOpen) },
-                            )
+                actions = {
+                    KomiButton(
+                        onClick = { onAction(HomeAction.OnToggleTranslateCardsToChinese) },
+                        label =
+                            when {
+                                state.isTranslatingCards -> {
+                                    stringResource(Res.string.translation_card_subtitle_translating)
+                                }
+
+                                state.isCardsTranslatedToChinese -> {
+                                    stringResource(Res.string.translation_card_show_original)
+                                }
+
+                                else -> {
+                                    stringResource(Res.string.about_translate_to_chinese)
+                                }
+                            },
+                        variant = KomiButtonVariant.Tonal,
+                        size = KomiButtonSize.Sm,
+                        enabled = !state.isTranslatingCards,
+                        loading = state.isTranslatingCards,
+                        leadingIcon = Icons.Outlined.Translate,
+                    )
+                    // The Desktop sidebar holds the platform.
+                    if (!isDesktop()) {
+                        if (LocalTabCardSlot.current == null) {
+                            DiscoverySearchButton(onClick = { onAction(HomeAction.OnSearchClick) })
                         }
-                    },
+                        DiscoveryPlatformButton(
+                            platform = state.selectedPlatform,
+                            onClick = { onAction(HomeAction.OnPlatformPopupOpen) },
+                        )
+                    }
+                },
             )
         },
         toastState = toastState,
