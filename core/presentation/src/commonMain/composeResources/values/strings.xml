@@ -180,6 +180,7 @@
 
     <!-- Headers -->
     <string name="about_this_app">About this app</string>
+    <string name="about_translate_to_chinese">Translate to Chinese</string>
     <string name="install_logs">Install logs</string>
     <string name="whats_new">What’s New</string>
 

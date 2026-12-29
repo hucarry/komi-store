@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -34,6 +36,9 @@ import org.intellij.markdown.parser.MarkdownParser
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 import zed.rainxch.core.domain.utils.applyThemeAwareImages
+import zed.rainxch.core.presentation.components.buttons.KomiButton
+import zed.rainxch.core.presentation.components.buttons.KomiButtonSize
+import zed.rainxch.core.presentation.components.buttons.KomiButtonVariant
 import zed.rainxch.core.presentation.components.progress.KomiCircularProgress
 import zed.rainxch.core.presentation.components.text.KomiText
 import zed.rainxch.core.presentation.components.text.KomiTextRole
@@ -42,28 +47,36 @@ import zed.rainxch.core.presentation.components.markdown.MarkdownImageTransforme
 import zed.rainxch.core.presentation.components.markdown.githubStoreMarkdownComponents
 import zed.rainxch.core.presentation.components.markdown.rememberMarkdownColors
 import zed.rainxch.core.presentation.components.markdown.rememberMarkdownTypography
+import zed.rainxch.details.presentation.model.TranslationState
 import zed.rainxch.details.presentation.utils.ProvideLanguageLinkInterceptor
 import zed.rainxch.details.presentation.utils.splitMarkdownIntoChunks
 import zed.rainxch.githubstore.core.presentation.res.*
 import kotlin.math.abs
 
+private const val CHINESE_LANGUAGE_CODE = "zh-CN"
+
 fun LazyListScope.about(
     readmeMarkdown: String,
     readmeLanguage: String?,
+    translationState: TranslationState = TranslationState(),
     onTranslateLanguage: ((String) -> Unit)? = null,
+    onTranslateToChinese: (() -> Unit)? = null,
+    onToggleTranslation: (() -> Unit)? = null,
     onOpenInternalMarkdown: ((String) -> Unit)? = null,
 ) {
     item {
         val colors = LocalPersonality.current.colors
         Spacer(Modifier.height(20.dp))
 
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(bottom = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(
+                modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -80,13 +93,27 @@ fun LazyListScope.about(
                     )
                 }
             }
+
+            if (onTranslateToChinese != null && onToggleTranslation != null) {
+                AboutTranslateButton(
+                    state = translationState,
+                    onTranslate = onTranslateToChinese,
+                    onToggle = onToggleTranslation,
+                )
+            }
         }
         Spacer(Modifier.height(8.dp))
     }
 
     item(key = "about_markdown") {
         val isDark = LocalPersonality.current.colors.isDark
-        val raw = applyThemeAwareImages(readmeMarkdown, isDark = isDark)
+        val displayedMarkdown =
+            if (translationState.isShowingTranslation && translationState.translatedText != null) {
+                translationState.translatedText
+            } else {
+                readmeMarkdown
+            }
+        val raw = applyThemeAwareImages(displayedMarkdown, isDark = isDark)
 
         val probeClient = koinInject<io.ktor.client.HttpClient>(
             qualifier = org.koin.core.qualifier.named("test"),
@@ -248,6 +275,64 @@ internal fun ProgressiveMarkdown(
             ) {
                 KomiCircularProgress(modifier = Modifier.size(20.dp))
             }
+        }
+    }
+}
+
+@Composable
+private fun AboutTranslateButton(
+    state: TranslationState,
+    onTranslate: () -> Unit,
+    onToggle: () -> Unit,
+) {
+    val hasChineseTranslation =
+        state.translatedText != null && state.targetLanguageCode == CHINESE_LANGUAGE_CODE
+
+    when {
+        state.isTranslating -> {
+            KomiButton(
+                onClick = {},
+                label = stringResource(Res.string.translation_card_subtitle_translating),
+                variant = KomiButtonVariant.Tonal,
+                size = KomiButtonSize.Sm,
+                enabled = false,
+                loading = true,
+            )
+        }
+
+        hasChineseTranslation -> {
+            KomiButton(
+                onClick = onToggle,
+                label =
+                    if (state.isShowingTranslation) {
+                        stringResource(Res.string.translation_card_show_original)
+                    } else {
+                        stringResource(Res.string.translation_card_show_translation)
+                    },
+                variant = KomiButtonVariant.Tonal,
+                size = KomiButtonSize.Sm,
+                leadingIcon = Icons.Outlined.Translate,
+            )
+        }
+
+        state.error != null -> {
+            KomiButton(
+                onClick = onTranslate,
+                label = stringResource(Res.string.translation_card_retry),
+                variant = KomiButtonVariant.Tonal,
+                size = KomiButtonSize.Sm,
+                leadingIcon = Icons.Outlined.Translate,
+            )
+        }
+
+        else -> {
+            KomiButton(
+                onClick = onTranslate,
+                label = stringResource(Res.string.about_translate_to_chinese),
+                variant = KomiButtonVariant.Tonal,
+                size = KomiButtonSize.Sm,
+                leadingIcon = Icons.Outlined.Translate,
+            )
         }
     }
 }

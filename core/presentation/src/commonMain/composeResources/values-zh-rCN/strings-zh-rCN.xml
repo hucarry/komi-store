@@ -110,6 +110,7 @@
     <string name="theme_plum">梅紫</string>
 
     <string name="about_this_app">关于此应用</string>
+    <string name="about_translate_to_chinese">翻译为中文</string>
     <string name="install_logs">安装日志</string>
     <string name="whats_new">更新内容</string>
 

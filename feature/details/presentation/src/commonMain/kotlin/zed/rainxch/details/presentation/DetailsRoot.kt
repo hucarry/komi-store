@@ -707,7 +707,14 @@ fun DetailsScreen(
                             about(
                                 readmeMarkdown = state.readmeMarkdown,
                                 readmeLanguage = state.readmeLanguage,
+                                translationState = state.aboutTranslation,
                                 onTranslateLanguage = onTranslateLanguage,
+                                onTranslateToChinese = {
+                                    onAction(DetailsAction.TranslateAbout("zh-CN"))
+                                },
+                                onToggleTranslation = {
+                                    onAction(DetailsAction.ToggleAboutTranslation)
+                                },
                             )
                         }
 
